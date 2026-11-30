@@ -1,4 +1,10 @@
 import {runAsync} from './git.js';
+import {
+	PROTECTED_BRANCH_REFUSAL,
+	describeMainRefusal,
+	mainRefusalFrom,
+	stderrLooksLikeRace,
+} from './main-refusal.js';
 
 /**
  * The SHARED tree-less-result PUBLISH (task
@@ -117,6 +123,44 @@ export const DEFAULT_TREELESS_JITTER_MS = 25;
 export const PERMANENT_PUSH_REJECTION =
 	/GH006|protected branch|hook declined|required status check|cannot force-update the branch/i;
 
+/**
+ * True iff the arbiter's live `main` (asked with `ls-remote`, not a local view)
+ * is an ancestor of the local `HEAD`: the failed `HEAD:main` push was a plain
+ * fast-forward, so nothing raced it and the remote refused it. False when the
+ * arbiter cannot be read or main has commits `HEAD` lacks.
+ */
+async function arbiterMainIsBehindHead(
+	cwd: string,
+	arbiter: string,
+	env: NodeJS.ProcessEnv | undefined,
+): Promise<boolean> {
+	const live = await runAsync(
+		'git',
+		['ls-remote', arbiter, 'refs/heads/main'],
+		cwd,
+		{env},
+	);
+	const sha = /^([0-9a-f]{40})\s/m.exec(live.stdout.trim())?.[1];
+	if (live.status !== 0 || sha === undefined) return false;
+	const ff = await runAsync(
+		'git',
+		['merge-base', '--is-ancestor', sha, 'HEAD'],
+		cwd,
+		{env},
+	);
+	return ff.status === 0;
+}
+
+/** A push failure the remote DECLINED (vs a transport failure): a protection
+ * rule or a `[remote rejected]` hook refusal. */
+function isRefusalShaped(stderr: string): boolean {
+	return (
+		PERMANENT_PUSH_REJECTION.test(stderr) ||
+		PROTECTED_BRANCH_REFUSAL.test(stderr) ||
+		/\[remote rejected\]/i.test(stderr)
+	);
+}
+
 function sleepMs(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -145,30 +189,37 @@ export async function pushTreelessResult(
 		if (push.status === 0) {
 			return;
 		}
-		// A PERMANENT rejection (branch protection / required status check / a
-		// pre-receive or ruleset hook) can NEVER be cured by a rebase+re-push — the
-		// fresh commit still carries no green check — so stop AT ONCE with an honest,
-		// distinct note instead of exhausting the liveness ceiling on identical
-		// round-trips. This MUST be checked before `contended`, because a protected-
-		// branch rejection contains the word `rejected` and would otherwise be
-		// mistaken for a fast-forward race and retried uselessly (see the incident
-		// observation).
-		if (PERMANENT_PUSH_REJECTION.test(push.stderr)) {
+		// A REFUSAL (branch protection / required status check / a pre-receive or
+		// ruleset hook / a policy hook) can NEVER be cured by a rebase+re-push: the
+		// fresh commit still carries no green check. Only a git-level RACE (stale
+		// lease, non-fast-forward, `fetch first`) is worth a refetch, so anything
+		// else stops AT ONCE with an honest note instead of exhausting the liveness
+		// ceiling on identical round-trips. The race test is deliberately narrow: a
+		// bare `[remote rejected]` is how a hook declines, so it is NOT contention
+		// (see `main-refusal.ts`).
+		const race = stderrLooksLikeRace(push.stderr);
+		const mainBehindHead = race
+			? false
+			: await arbiterMainIsBehindHead(cwd, arbiter, env);
+		if (!race && (mainBehindHead || isRefusalShaped(push.stderr))) {
 			note(
-				`advance: the arbiter's \`main\` rejected the direct tree-less push ` +
-					`(${push.stderr.trim() || 'protected branch'}); a re-fetch+rebase cannot ` +
-					`cure a required-status-check / protected-branch rule on a direct push, so ` +
-					`the work is saved in the working clone for the next pass / a human. ` +
-					`Reconcile \`main\`'s protection so direct tree-less ledger writes are ` +
-					`allowed (the required check belongs in a ruleset with ` +
-					`\`do_not_enforce_on_create\`, not the classic on-every-push gate).`,
+				'advance: ' +
+					describeMainRefusal(
+						mainRefusalFrom({
+							arbiter,
+							stderr: push.stderr,
+							verified: mainBehindHead,
+						}),
+						"the tree-less advance result (a rung's sidecar or marker)",
+					) +
+					'\nThe work is saved in the working clone for the next pass / a human. ' +
+					"Reconcile `main`'s protection so direct tree-less ledger writes are " +
+					'allowed (the required check belongs in a ruleset with ' +
+					'`do_not_enforce_on_create`, not the classic on-every-push gate).',
 			);
 			return;
 		}
-		const contended = /non-fast-forward|rejected|fetch first|stale info/i.test(
-			push.stderr,
-		);
-		if (!contended || i === retries) {
+		if (!race || i === retries) {
 			note(
 				`advance: could not publish the tree-less result to ` +
 					`${arbiter}/main (${push.stderr.trim() || 'push failed'}); the work is ` +

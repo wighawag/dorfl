@@ -2,6 +2,7 @@ import {mkdirSync, writeFileSync, rmSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {runAsync, type RunResult} from './git.js';
 import {ledgerWrite} from './ledger-write.js';
+import {describeMainRefusal} from './main-refusal.js';
 import {resolveSidecarIdentity} from './sidecar.js';
 import {readFrontmatterField} from './frontmatter.js';
 import {
@@ -463,7 +464,10 @@ export const LIFECYCLE_CAS_CONTENTION: Required<
 export type CasAttemptResult =
 	| {kind: 'created'; message: string}
 	| {kind: 'lost'; message: string}
-	| {kind: 'rejected'; message: string};
+	| {kind: 'rejected'; message: string}
+	/** The remote refused the push and `main` did not move (a protected branch):
+	 * terminal on the first attempt, never retried (see `main-refusal.ts`). */
+	| {kind: 'refused'; message: string};
 
 /**
  * The retry-loop terminal outcome ({@link runCasContentionLoop}). Adds
@@ -472,7 +476,7 @@ export type CasAttemptResult =
  */
 export interface CasContentionLoopResult {
 	/** Terminal kind: `created` / `lost` / `contended` (bounded give-up). */
-	kind: 'created' | 'lost' | 'contended';
+	kind: 'created' | 'lost' | 'contended' | 'refused';
 	/** Human-readable summary. */
 	message: string;
 	/** Total attempts made (1 + retries taken). */
@@ -524,6 +528,12 @@ export async function runCasContentionLoop(input: {
 		}
 		if (result.kind === 'lost') {
 			return {kind: 'lost', message: result.message, attempts, sleeps};
+		}
+		if (result.kind === 'refused') {
+			// Not contention: the same push would be refused again. Report it once,
+			// as what it is, and never print the "main advanced under us" retry line.
+			note(result.message);
+			return {kind: 'refused', message: result.message, attempts, sleeps};
 		}
 		const rejectedCount = attempts; // attempts so far == rejections so far
 		if (rejectedCount > retries) {
@@ -600,7 +610,9 @@ export type CreateItemOutcome =
 	| 'usage-error'
 	| 'lost'
 	| 'already-exists-from-source'
-	| 'contended';
+	| 'contended'
+	/** `<arbiter>/main` refused the create (a protected branch); exit 1, not retryable. */
+	| 'refused';
 
 /** Maps onto the claim-CAS exit codes (identical semantics). */
 export type CreateItemExitCode = 0 | 1 | 2 | 3;
@@ -675,10 +687,7 @@ export interface CreateItemThroughCasResult {
 }
 
 /** Internal: the result of a single create attempt. */
-type CreateAttemptResult =
-	| {kind: 'created'; message: string}
-	| {kind: 'lost'; message: string}
-	| {kind: 'rejected'; message: string};
+type CreateAttemptResult = CasAttemptResult;
 
 /**
  * Create a NEW `work/` item THROUGH the CAS, keyed on the new item's identity (its
@@ -822,6 +831,9 @@ async function runCreate(
 		if (loop.kind === 'lost') {
 			return {exitCode: 2, outcome: 'lost', message: loop.message};
 		}
+		if (loop.kind === 'refused') {
+			return {exitCode: 1, outcome: 'refused', message: loop.message};
+		}
 		return {exitCode: 3, outcome: 'contended', message: loop.message};
 	} finally {
 		await cleanup(cwd, origRef, createBranch, env);
@@ -951,6 +963,15 @@ async function createAttempt(
 		const message = `CREATED '${path}' on ${arbiter}/main.`;
 		note(message);
 		return {kind: 'created', message};
+	}
+	if (result.kind === 'refused') {
+		return {
+			kind: 'refused',
+			message:
+				result.refusal !== undefined
+					? describeMainRefusal(result.refusal, `the new item '${path}'`)
+					: result.message,
+		};
 	}
 	return {kind: 'rejected', message: result.message};
 }

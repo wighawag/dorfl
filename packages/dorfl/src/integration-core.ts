@@ -39,6 +39,7 @@ import {
 	surfacedRecoveryHint,
 } from './surfaced-recovery.js';
 import {ledgerWrite} from './ledger-write.js';
+import {describeMainRefusal} from './main-refusal.js';
 import {selectProvider} from './github.js';
 import type {IntegrationMode} from './config.js';
 import {parseFrontmatter, unquoteYamlScalar} from './frontmatter.js';
@@ -1910,6 +1911,20 @@ export async function landIntegration(
 			cwd,
 			env,
 		});
+		// A REFUSED merge push (a protected main) is not contention: main did not
+		// move, so a re-rebase and re-push would be refused identically. Stop now
+		// and say so, instead of spinning the liveness ceiling as if a sibling had
+		// advanced main (see `main-refusal.ts`).
+		if (integration.mergeRefusal !== undefined) {
+			return await mergeRefusedRoute(
+				describeMainRefusal(
+					integration.mergeRefusal,
+					`the done-move of '${slug}'`,
+				) +
+					'\nOn a protected main use `integration: propose` (or `--propose`), ' +
+					'which lands the done-move through a pull request.',
+			);
+		}
 		// Only the merge push can be non-fast-forward (propose pushes its own ref).
 		if (integration.mergeNonFastForward !== true) {
 			break;
@@ -1964,6 +1979,35 @@ export async function landIntegration(
 	// covers the cap-exhausted persistent-contention case). Mirrors
 	// `rebaseConflictRoute`: the done-move was already committed (steps 2–3), so the
 	// slug sits in work/done/ and the seam bounces it from there.
+	// The route for a merge the remote REFUSED (main unmoved: a protected branch).
+	// Same work-preserving needs-attention route as the contention cap below (the
+	// work branch is pushed, which a protected main still allows), but the reason
+	// is the refusal itself, never "a sibling advanced main".
+	async function mergeRefusedRoute(
+		reason: string,
+	): Promise<IntegrationCoreResult> {
+		const routed = await ledgerWrite.applyNeedsAttentionTransition({
+			cwd,
+			slug,
+			reason,
+			arbiter: input.surfaceArbiter,
+			env,
+			note,
+		});
+		return {
+			outcome: 'rebase-conflict',
+			routedToNeedsAttention: routed.moved,
+			branch,
+			commitMessage,
+			reason: routed.moved
+				? `${reason}\n${surfacedRecoveryHint(slug)}`
+				: `${reason}\nThe stuck state could not be surfaced on main either: ` +
+					// The surface hit the same refusal; its first sentence says so without
+					// repeating the remote's text a second time.
+					`${(routed.reasonNotMoved ?? 'unknown reason').split('\n')[0]}`,
+		};
+	}
+
 	async function mergeNonFastForwardRoute(
 		reason: string,
 	): Promise<IntegrationCoreResult> {

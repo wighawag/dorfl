@@ -542,12 +542,19 @@ export async function promoteObservation(
 	}
 	if (created.exitCode !== 0) {
 		const message =
-			`promote ${item}: the new item ${newItemPath} ${created.outcome} the ` +
-			`create CAS (${created.message}) — backing off, the observation is left ` +
-			'intact for a retry.';
+			created.outcome === 'refused'
+				? `promote ${item}: ${created.message}\nThe observation is left intact.`
+				: `promote ${item}: the new item ${newItemPath} ${created.outcome} the ` +
+					`create CAS (${created.message}) — backing off, the observation is left ` +
+					'intact for a retry.';
 		note(message);
 		return {
-			outcome: created.outcome === 'lost' ? 'lost' : 'contended',
+			outcome:
+				created.outcome === 'lost'
+					? 'lost'
+					: created.outcome === 'contended'
+						? 'contended'
+						: 'usage-error',
 			exitCode: created.exitCode,
 			message,
 		};

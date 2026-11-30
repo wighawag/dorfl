@@ -2,6 +2,12 @@ import {randomUUID} from 'node:crypto';
 import {runAsync, type RunResult} from './git.js';
 import {refreshArbiterRefs, resolveArbiterBranch} from './arbiter-refs.js';
 import {
+	describeMainRefusal,
+	mainRefusalFrom,
+	stderrLooksLikeRace,
+	type MainRefusal,
+} from './main-refusal.js';
+import {
 	Integrator,
 	type IntegrateResult,
 	type ReviewProvider,
@@ -309,6 +315,12 @@ export interface ApplyTransitionResult {
 	 * input `head`. Absent on `rejected` and on `dryRun`.
 	 */
 	publishedHead?: string;
+	/**
+	 * What the remote refused, when `refused`: its own text, whether it names a
+	 * protection rule, and whether the arbiter confirmed `main` did not move.
+	 * Callers word their report with `describeMainRefusal(refusal, <what>)`.
+	 */
+	refusal?: MainRefusal;
 }
 
 /**
@@ -497,33 +509,7 @@ async function stampNonce(params: {
 	return result.stdout.trim();
 }
 
-/**
- * The remote's error text from a failed `git push`, condensed for a note: the
- * non-empty stderr lines minus git's `To <url>` header, capped so a chatty hook
- * cannot flood the output.
- */
-export function pushRefusalDetail(stderr: string): string {
-	const text = stderr
-		.split('\n')
-		.map((line) => line.trimEnd())
-		.filter((line) => line.trim() !== '' && !/^To\s/.test(line))
-		.join('\n')
-		.trim();
-	const cap = 2000;
-	return text.length > cap ? `${text.slice(0, cap)}...` : text;
-}
-
-/**
- * True iff a failed push's stderr names a git-level RACE (the ref moved under us):
- * a stale lease, a non-fast-forward, or a ref the remote could not lock because a
- * concurrent update held it. Anything else (a `[remote rejected] ... declined`
- * from a hook or branch protection, a permission error) is a refusal.
- */
-function stderrLooksLikeRace(stderr: string): boolean {
-	return /stale info|non-fast-forward|fetch first|cannot lock ref|failed to update ref|incorrect old value/i.test(
-		stderr,
-	);
-}
+export {pushRefusalDetail} from './main-refusal.js';
 
 /**
  * Classify a FAILED `main` push as a lost race (`rejected`, worth a refetch and
@@ -531,16 +517,17 @@ function stderrLooksLikeRace(stderr: string): boolean {
  * the arbiter itself: if its `main` is still `expectedBase`, nothing moved, so the
  * lease cannot have been what failed and the remote refused the write (a protected
  * branch is the common case). Only when the arbiter cannot be read do we fall back
- * to the push's stderr shape.
+ * to the push's stderr shape. See `main-refusal.ts`.
  */
 async function classifyFailedPush(params: {
 	arbiter: string;
 	expectedBase: string;
+	kind: LedgerTransitionKind;
 	stderr: string;
 	cwd: string;
 	env: NodeJS.ProcessEnv | undefined;
 }): Promise<ApplyTransitionResult> {
-	const {arbiter, expectedBase, stderr, cwd, env} = params;
+	const {arbiter, expectedBase, kind, stderr, cwd, env} = params;
 	const resolved = await resolveArbiterBranch({
 		cwd,
 		arbiter,
@@ -553,25 +540,15 @@ async function classifyFailedPush(params: {
 	if (moved) {
 		return {kind: 'rejected', message: 'push rejected / lease failed'};
 	}
-	const detail = pushRefusalDetail(stderr) || '(the remote gave no error text)';
-	if (!resolved.trustworthy) {
-		// We could NOT check whether main moved, so do not claim it did not. Still
-		// terminal (the stderr is not race-shaped, so a retry is not expected to
-		// help), but say honestly what we know.
-		return {
-			kind: 'refused',
-			message:
-				`the push to ${arbiter}/main failed, and ${arbiter} could not be re-read ` +
-				`to tell a refusal from a race (${resolved.unreachableDetail ?? 'arbiter unreachable'}); ` +
-				`the push error does not look like a race, so it is not retried. Remote said:\n${detail}`,
-		};
-	}
+	const refusal = mainRefusalFrom({
+		arbiter,
+		stderr,
+		verified: resolved.trustworthy,
+	});
 	return {
 		kind: 'refused',
-		message:
-			`the push to ${arbiter}/main was REFUSED by the remote (main did not ` +
-			`move, so this is not a lost race; a protected branch refuses direct ` +
-			`pushes). Remote said:\n${detail}`,
+		message: describeMainRefusal(refusal, `the ${kind} transition`),
+		refusal,
 	};
 }
 
@@ -586,6 +563,7 @@ async function classifyFailedPush(params: {
  */
 export const currentLedgerWrite: LedgerWriteStrategy = {
 	async applyTransition({
+		kind,
 		arbiter,
 		localBranch,
 		expectedBase,
@@ -698,6 +676,7 @@ export const currentLedgerWrite: LedgerWriteStrategy = {
 		return classifyFailedPush({
 			arbiter,
 			expectedBase,
+			kind,
 			stderr: push.stderr,
 			cwd,
 			env,

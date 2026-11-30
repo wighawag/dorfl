@@ -2077,8 +2077,12 @@ export async function saveAgentStop(params: {
 		? `The agent STOPPED building '${slug}' (the task drifted / is ambiguous / ` +
 			`produced no change); marked '${slug}' stuck on its lock (${report!.fragment}) ` +
 			`WITHOUT running the gate or Gate-2 review. Reason: ${reason}`
-		: `The agent STOPPED building '${slug}' but it could not be marked stuck ` +
-			`(${routed.reasonNotMoved ?? 'unknown'}). Reason: ${reason}`;
+		: `The agent STOPPED building '${slug}' but dorfl could not record it as ` +
+			`stuck on ${arbiter}/main: ${routed.reasonNotMoved ?? 'unknown reason'}\n` +
+			`The lock on 'task:${slug}' is still HELD and nothing on ${arbiter} records ` +
+			`why; this message is the only copy of the reason. Release it with ` +
+			`\`dorfl requeue ${slug}\` once the item is ready to build again. ` +
+			`Reason: ${reason}`;
 	note(message);
 	// PR-2b D3: agent-stopped (sentinel) on a clean surface is GREEN (exitCode 0);
 	// a FAILED surface stays non-zero. The empty-diff branch above is UNCHANGED

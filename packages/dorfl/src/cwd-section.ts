@@ -400,8 +400,19 @@ export async function resolveCwdSection(
 			note: options.warn,
 		});
 		unappliedAnswers = drained.answeredHeld;
+		// Say what this explicit pass DID do alongside what it could not: the lock
+		// half ran first and may have released locks even though the question half
+		// could not write main, so "state left untouched" would be false.
+		const releasedNote =
+			reconciledLocks.length > 0
+				? `Released ${reconciledLocks.length} lock(s) whose item is terminal on main: ${reconciledLocks.join(', ')}. `
+				: 'Released no locks. ';
 		for (const e of drained.errors) {
-			options.warn?.(`could not drain questions for '${e.item}': ${e.message}`);
+			options.warn?.(
+				e.item === '(publish)'
+					? `${releasedNote}${e.message}`
+					: `could not drain questions for '${e.item}': ${e.message}`,
+			);
 		}
 	}
 

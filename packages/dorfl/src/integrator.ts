@@ -5,6 +5,12 @@ import {parseWorkBranchRef} from './slug-namespace.js';
 import type {SidecarType} from './sidecar.js';
 import type {BackoffOptions, Sleep} from './retry-backoff.js';
 import {pushProposeBranchWithStaleLeaseRetry} from './continue-branch.js';
+import {
+	PROTECTED_BRANCH_REFUSAL,
+	mainRefusalFrom,
+	stderrLooksLikeRace,
+	type MainRefusal,
+} from './main-refusal.js';
 
 /**
  * The **integration seam** (ADR §6): integrating a completed work branch back to
@@ -344,6 +350,14 @@ export interface IntegrateResult {
 	 * clean (or idempotent-landed) merge.
 	 */
 	mergeNonFastForward?: boolean;
+	/**
+	 * Merge mode: the `${branch}:main` push was REFUSED by the remote while
+	 * `<arbiter>/main` stayed put (a protected branch, a required status check, a
+	 * missing permission). The work did NOT land and no retry can land it, so the
+	 * caller must NOT re-rebase and re-push (that is the contention path,
+	 * {@link mergeNonFastForward}); it reports the refusal instead.
+	 */
+	mergeRefusal?: MainRefusal;
 	/** The ref the work was pushed to (`main` for merge, the branch for propose). */
 	pushedRef: string;
 	/** The provider name used (propose mode); `none` in merge mode. */
@@ -444,6 +458,16 @@ export class Integrator {
 			// push. We never rebase here (that would miss the ledger reconcile arms) and
 			// never `--force` main.
 			const pushed = mergePushOnce(input);
+			if (pushed.kind === 'refused') {
+				return {
+					mode: 'merge',
+					mergedToMain: false,
+					pushedRef: 'main',
+					provider: 'none',
+					requestOpened: false,
+					mergeRefusal: pushed.refusal,
+				};
+			}
 			if (pushed.kind === 'non-fast-forward') {
 				// Signal the caller to re-rebase via step-4 and call integrate again.
 				return {
@@ -648,7 +672,10 @@ export function rebaseOntoArbiterMain(input: RebaseInput): RebaseResult {
 }
 
 /** Outcome of {@link mergePushOnce}. */
-type MergePushResult = {kind: 'landed'} | {kind: 'non-fast-forward'};
+type MergePushResult =
+	| {kind: 'landed'}
+	| {kind: 'non-fast-forward'}
+	| {kind: 'refused'; refusal: MainRefusal};
 
 /**
  * Push `${branch}:main` (merge mode) ONCE, classifying the outcome for the
@@ -659,18 +686,25 @@ type MergePushResult = {kind: 'landed'} | {kind: 'non-fast-forward'};
  * rebase here would miss. This function's only job is to push and tell the caller
  * whether to LOOP (re-rebase via step-4) or STOP.
  *
- *   - `landed` — the push succeeded, OR (under the non-atomic `file://` transport)
+ *   - `landed`: the push succeeded, OR (under the non-atomic `file://` transport)
  *     it reported failure but our tip is ALREADY reachable on `<arbiter>/main`
- *     (the push genuinely landed — an IDEMPOTENT no-op; never re-rebase our own
+ *     (the push genuinely landed, an IDEMPOTENT no-op; never re-rebase our own
  *     already-landed commit, which would self-conflict). The `isAncestor` probe is
  *     the SAME merged-vs-unmerged predicate `gc.ts`/`finishStrandedBranch` use.
- *   - `non-fast-forward` — a SIBLING advanced `<arbiter>/main` during our push
+ *   - `non-fast-forward`: a SIBLING advanced `<arbiter>/main` during our push
  *     window (a claim CAS commit, or a sibling integrate); the caller must
  *     re-fetch + re-run the step-4 rebase (reconciling sibling-ledger divergence)
  *     and retry the push. We NEVER `--force` main.
+ *   - `refused`: the remote declined the push although `<arbiter>/main` is
+ *     still behind our tip, so the push was a plain fast-forward (a protected
+ *     branch with a required status check, a hook, a missing permission). Re-rebasing onto an unmoved main and pushing
+ *     again would be refused identically, so the caller must stop and say so.
+ *     This used to be read as `non-fast-forward` (every failed push prints
+ *     `failed to push some refs`), so a protected main spun the whole retry
+ *     ceiling (see `main-refusal.ts`).
  *
- * Any OTHER push failure (unreachable arbiter, refused ref) THROWS, exactly as a
- * plain `git push` would.
+ * Any OTHER push failure (an unreachable arbiter) THROWS, exactly as a plain
+ * `git push` would.
  */
 function mergePushOnce(input: IntegrateInput): MergePushResult {
 	const env = input.env;
@@ -681,33 +715,61 @@ function mergePushOnce(input: IntegrateInput): MergePushResult {
 	if (push.status === 0) {
 		return {kind: 'landed'};
 	}
-	// Distinguish a CONTENTION rejection (main advanced — recoverable by a step-4
-	// re-rebase) from any other push failure (which surfaces as today's throw).
 	const combined = `${push.stderr}\n${push.stdout}`;
-	const nonFastForward =
-		/non-fast-forward|fetch first|\[rejected\]|failed to push/i.test(combined);
-	if (!nonFastForward) {
+	// Re-read the arbiter's main (explicit refspec, so a bare-mirror worktree
+	// resolves it). Unreadable ⇒ fall back to the stderr shape.
+	const fetched = run(
+		'git',
+		['fetch', '--quiet', input.arbiter, `+refs/heads/main:${arbiterRef}`],
+		input.cwd,
+		{env},
+	);
+	if (fetched.status !== 0) {
+		if (stderrLooksLikeRace(combined)) {
+			return {kind: 'non-fast-forward'};
+		}
+		if (
+			/\[remote rejected\]/i.test(combined) ||
+			PROTECTED_BRANCH_REFUSAL.test(combined)
+		) {
+			return {
+				kind: 'refused',
+				refusal: mainRefusalFrom({
+					arbiter: input.arbiter,
+					stderr: push.stderr,
+					verified: false,
+				}),
+			};
+		}
 		throw new Error(
 			`git push ${input.arbiter} ${refspec} failed (exit ${push.status}): ` +
 				`${push.stderr.trim() || push.stdout.trim()}`,
 		);
 	}
-	// Re-fetch the arbiter's main and check IDEMPOTENCY first: under `file://` a
-	// reported failure can have actually landed. If our tip is already on main, it
-	// landed — never re-rebase our own commit onto a main that has it.
-	git(
-		['fetch', '--quiet', input.arbiter, `+refs/heads/main:${arbiterRef}`],
-		input.cwd,
-		{env},
-	);
 	const tip = run(
 		'git',
 		['rev-parse', '--verify', '--quiet', `refs/heads/${input.branch}`],
 		input.cwd,
 		{env},
 	).stdout.trim();
+	// IDEMPOTENCY first: under `file://` a reported failure can have actually
+	// landed. If our tip is already on main, it landed; never re-rebase our own
+	// commit onto a main that has it.
 	if (tip !== '' && isAncestor(input.cwd, tip, arbiterRef, env)) {
 		return {kind: 'landed'};
+	}
+	// main is still BEHIND our tip (an ancestor of it): the push was a plain
+	// fast-forward the remote could have taken, and nothing landed on main that we
+	// lack, so this is not contention. The remote refused it.
+	if (tip !== '' && isAncestor(input.cwd, arbiterRef, tip, env)) {
+		return {
+			kind: 'refused',
+			refusal: mainRefusalFrom({
+				arbiter: input.arbiter,
+				stderr: push.stderr,
+				verified: true,
+			}),
+		};
 	}
 	// A genuine sibling main-advance: the caller re-runs the step-4 rebase + retries.
 	return {kind: 'non-fast-forward'};

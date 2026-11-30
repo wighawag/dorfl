@@ -31,6 +31,7 @@ import {
 	type LedgerTransitionKind,
 } from './ledger-write.js';
 import {refWrite} from './ref-write.js';
+import {describeMainRefusal, type MainRefusal} from './main-refusal.js';
 import {workBranchRef} from './slug-namespace.js';
 import {withoutEmDashes} from './plain-text.js';
 import {refreshArbiterRefs, resolveArbiterBranch} from './arbiter-refs.js';
@@ -1374,7 +1375,7 @@ async function requeueHeldItem(params: {
 			// it resolves there, so the note reaches the agent with no new plumbing.
 			const whyNotMain =
 				noted.kind === 'refused'
-					? noted.message
+					? refusedText(noted, `the -m handoff note for '${slug}'`)
 					: noted.kind === 'missing'
 						? `the body is in neither tasks/ready/ nor tasks/backlog/ on ${arbiter}/main`
 						: `${arbiter}/main kept moving (${TREELESS_CONTENTION_ATTEMPTS} lost races)`;
@@ -1406,7 +1407,7 @@ async function requeueHeldItem(params: {
 				handoffNoteDeliveredTo = 'work-branch';
 				note(
 					`requeue for '${slug}': the -m handoff note could not go on ` +
-						`${arbiter}/main (${whyNotMain}). Delivered it on the kept branch ` +
+						`${arbiter}/main: ${whyNotMain}\nDelivered it on the kept branch ` +
 						`${kept!.branch} instead (${onBranch.bodyRel}); the next claim ` +
 						'continues from that branch and its continue prompt carries the note.',
 				);
@@ -1418,7 +1419,7 @@ async function requeueHeldItem(params: {
 				handoffNoteUndelivered = handoff;
 				note(
 					`requeue for '${slug}': could not append the -m handoff note. On ` +
-						`${arbiter}/main: ${whyNotMain}. On the work branch: ` +
+						`${arbiter}/main: ${whyNotMain}\nOn the work branch: ` +
 						`${onBranch.detail}. Releasing the lock anyway (the requeue still ` +
 						'recovers the item), but the note was NOT DELIVERED. Record it ' +
 						'yourself (e.g. a PR adding it to the task body). The note, in full:\n' +
@@ -1887,7 +1888,7 @@ export async function promoteFromPreBacklog(
 
 		const message =
 			moved.kind === 'refused'
-				? `promote for '${slug}': ${moved.message}\nItem left in tasks/backlog (no move).`
+				? `promote for '${slug}': ${refusedText(moved, `the promotion of '${slug}' to tasks/ready`)}\nItem left in tasks/backlog (no move).`
 				: `promote for '${slug}': the arbiter's main kept moving (contended) after ` +
 					`${TREELESS_CONTENTION_ATTEMPTS} attempts; item left in tasks/backlog ` +
 					'(no move). Try again shortly.';
@@ -2076,7 +2077,7 @@ export async function promoteFromPreSpec(
 
 		const message =
 			moved.kind === 'refused'
-				? `promote for '${slug}': ${moved.message}\nItem left in specs/proposed (no move).`
+				? `promote for '${slug}': ${refusedText(moved, `the promotion of spec '${slug}' to specs/ready`)}\nItem left in specs/proposed (no move).`
 				: `promote for '${slug}': the arbiter's main kept moving (contended) ` +
 					`after ${TREELESS_CONTENTION_ATTEMPTS} attempts; item left in specs/proposed ` +
 					'(no move). Try again shortly.';
@@ -2241,7 +2242,7 @@ interface TreelessLedgerMoveParams {
 type TreelessMoveOutcome =
 	| {kind: 'landed'}
 	| {kind: 'missing'}
-	| {kind: 'refused'; message: string}
+	| {kind: 'refused'; message: string; refusal?: MainRefusal}
 	| {kind: 'contended'};
 
 /**
@@ -2251,6 +2252,20 @@ type TreelessMoveOutcome =
  * as a refusal carrying the remote's text, never reported as "main advanced under
  * us", and never retried. The CALLER reports it (once), in its own terms.
  */
+/**
+ * Word a refused tree-less move for the operator: `<arbiter>/main is protected;
+ * dorfl could not write <what> to it.` plus the remote's text. Falls back to the
+ * seam's own message when it carried no structured refusal.
+ */
+function refusedText(
+	outcome: {kind: 'refused'; message: string; refusal?: MainRefusal},
+	what: string,
+): string {
+	return outcome.refusal !== undefined
+		? describeMainRefusal(outcome.refusal, what)
+		: outcome.message;
+}
+
 async function runTreelessLedgerMove(
 	params: TreelessLedgerMoveParams,
 ): Promise<TreelessMoveOutcome> {
@@ -2340,7 +2355,11 @@ async function runTreelessLedgerMove(
 			// main did NOT move: the remote declined the write. A retry would be
 			// refused identically, and calling it a race misleads the operator. The
 			// caller reports it (once), so it is not echoed here.
-			return {kind: 'refused', message: result.message};
+			return {
+				kind: 'refused',
+				message: result.message,
+				...(result.refusal !== undefined ? {refusal: result.refusal} : {}),
+			};
 		}
 		// rejected: main moved under us — refetch + REPLAN against the new base.
 		note(
@@ -3349,6 +3368,14 @@ export async function reconcileTerminalQuestionResidue(params: {
 	// a protected `main`, a permission refusal) must degrade to "left it alone",
 	// never fail the caller's actual work.
 	let landed: TreelessMoveOutcome = {kind: 'contended'};
+	// The items the last plan tried to clean up, so a write that did not land can
+	// name exactly what is still stale on main.
+	let planned: string[] = [
+		...new Set([
+			...report.drainable.map((r) => r.item),
+			...report.staleFlags.map((r) => r.item),
+		]),
+	];
 	try {
 		landed = await runTreelessLedgerMove({
 			cwd,
@@ -3368,6 +3395,12 @@ export async function reconcileTerminalQuestionResidue(params: {
 			plan: (base) => {
 				const fresh = deriveTerminalQuestionResidue(base, cwd, env);
 				applied = fresh.drainable;
+				planned = [
+					...new Set([
+						...fresh.drainable.map((r) => r.item),
+						...fresh.staleFlags.map((r) => r.item),
+					]),
+				];
 				result.answeredHeld = fresh.answeredHeld.map((r) => r.item);
 				return prepareTerminalQuestionDrainCommit({
 					cwd,
@@ -3391,10 +3424,16 @@ export async function reconcileTerminalQuestionResidue(params: {
 		result.errors.push({
 			item: '(publish)',
 			message:
-				landed.kind === 'refused'
-					? `the stranded-question drain was not published: ${landed.message}\nState left untouched.`
-					: 'the stranded-question drain did not land on the arbiter’s main ' +
-						'(contention exhausted, or nothing to do); state left untouched.',
+				(landed.kind === 'refused'
+					? refusedText(
+							landed,
+							`the stranded-question drain (${planned.join(', ')})`,
+						)
+					: `dorfl could not write the stranded-question drain ` +
+						`(${planned.join(', ')}) to ${arbiter}/main: main moved under it ` +
+						`${TREELESS_CONTENTION_ATTEMPTS} times in a row (contention).`) +
+				'\nThose question sidecars and needsAnswers flags are still on main, ' +
+				'unchanged; this pass did not drain them.',
 		});
 		return result;
 	}
@@ -3714,7 +3753,7 @@ export async function surfaceStuckToNeedsAttention(
 			released: false,
 			reasonNotSurfaced:
 				surfaced.kind === 'refused'
-					? `surface for '${item}' did not land on ${arbiter}/main: ${surfaced.message}`
+					? refusedText(surfaced, `the stuck surface for '${item}'`)
 					: `surface for '${item}' did not land on ${arbiter}/main ` +
 						(surfaced.kind === 'missing'
 							? '(item missing on main).'
