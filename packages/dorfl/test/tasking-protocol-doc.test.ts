@@ -30,11 +30,35 @@ import {parseFrontmatter} from '../src/frontmatter.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
-const SOURCE = resolve(REPO, 'skills', 'setup', 'protocol');
+const SOURCE = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'setup',
+	'protocol',
+);
 const MIRROR = resolve(REPO, 'work', 'protocol');
 const VENDORED = resolve(HERE, '..', 'dist', 'protocol');
-const SKILL = resolve(REPO, 'skills', 'to-task', 'SKILL.md');
-const TO_SPEC_SKILL = resolve(REPO, 'skills', 'to-spec', 'SKILL.md');
+const SKILL = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'to-task',
+	'SKILL.md',
+);
+const TO_SPEC_SKILL = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'to-spec',
+	'SKILL.md',
+);
 const ADR_ATOMIC = resolve(
 	REPO,
 	'docs',

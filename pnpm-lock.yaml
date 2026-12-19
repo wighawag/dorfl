@@ -42,6 +42,9 @@ importers:
       vitest:
         specifier: ^4.0.18
         version: 4.1.8(@types/node@25.9.1)(vite@8.0.16(@types/node@25.9.1)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.1))
+      work-contract:
+        specifier: 0.1.0
+        version: 0.1.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -1830,6 +1833,9 @@ packages:
     engines: {node: '>=8'}
     hasBin: true
 
+  work-contract@0.1.0:
+    resolution: {integrity: sha512-C8FfC0PMK3rjrMNMkmNryuLRT4wjfjmTpDWi1D8GEOAgrcCUdhiNflfR+H+haU0/YUkEBYaoK/s/Coveex3VsA==}
+
   yaml@2.9.1:
     resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
     engines: {node: '>= 14.6'}
@@ -3264,6 +3270,8 @@ snapshots:
     dependencies:
       siginfo: 2.0.0
       stackback: 0.0.2
+
+  work-contract@0.1.0: {}
 
   yaml@2.9.1: {}
 

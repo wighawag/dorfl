@@ -31,12 +31,12 @@ import {
 } from './helpers/gitRepo.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** The canonical work-contract, owned by the `setup` skill at the monorepo root. */
+/** The canonical work-contract, from the `work-contract` devDependency. */
 const CLAIM_PROTOCOL = resolve(
 	HERE,
 	'..',
-	'..',
-	'..',
+	'node_modules',
+	'work-contract',
 	'skills',
 	'setup',
 	'protocol',

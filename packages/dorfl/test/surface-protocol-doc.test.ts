@@ -32,10 +32,26 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
-const SOURCE = resolve(REPO, 'skills', 'setup', 'protocol');
+const SOURCE = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'setup',
+	'protocol',
+);
 const MIRROR = resolve(REPO, 'work', 'protocol');
 const VENDORED = resolve(HERE, '..', 'dist', 'protocol');
-const SKILL = resolve(REPO, 'skills', 'surface-questions', 'SKILL.md');
+const SKILL = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'surface-questions',
+	'SKILL.md',
+);
 
 describe('SURFACE-PROTOCOL.md \u2014 the new in-band surface-questions discipline doc', () => {
 	it('exists at the SOURCE-of-truth location (`skills/setup/protocol/`)', () => {

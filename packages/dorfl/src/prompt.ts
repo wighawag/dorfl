@@ -90,10 +90,9 @@ export function extractPromptSection(content: string): string | undefined {
  *      CLI has no sibling `skills/` tree, and the target repo may not be set
  *      up yet (no `work/protocol/`), so the package ships its own copy of the
  *      SET of runtime-read protocol docs.
- *   4. the legacy monorepo-relative `skills/setup/protocol/<name>` walk —
- *      DEV-only, kept LAST (it only resolves inside this dev monorepo; an
- *      installed CLI's walks escape into the consumer's filesystem → ENOENT,
- *      which is why it cannot be the primary source).
+ *   4. the `work-contract` devDependency's `skills/setup/protocol/<name>`:
+ *      DEV-only, kept LAST (it only exists in a dorfl checkout with its
+ *      devDependencies installed).
  *
  * `cwd` is the target repo root (threaded from `renderPrompt`/`do`/`run`/the
  * `render-prompt` CLI). When omitted, the target-repo step is simply skipped.
@@ -120,11 +119,20 @@ export function resolveProtocolDoc(
 		resolve(here, '..', 'dist', 'protocol', name),
 		resolve(here, 'protocol', name),
 	);
-	// 4. The legacy monorepo-relative `skills/setup/protocol/` walks — DEV-only,
-	//    LAST. The docs are OWNED by the `setup` skill (`skills/setup/protocol/`).
+	// 4. The `work-contract` devDependency's own copy: DEV-only, LAST (an
+	//    unbuilt checkout has no `dist/protocol/`). The docs are OWNED by the
+	//    work-contract repo (`skills/setup/protocol/`).
 	candidates.push(
-		resolve(here, '..', '..', '..', 'skills', 'setup', 'protocol', name),
-		resolve(here, '..', '..', '..', '..', 'skills', 'setup', 'protocol', name),
+		resolve(
+			here,
+			'..',
+			'node_modules',
+			'work-contract',
+			'skills',
+			'setup',
+			'protocol',
+			name,
+		),
 	);
 	for (const candidate of candidates) {
 		if (existsSync(candidate)) {

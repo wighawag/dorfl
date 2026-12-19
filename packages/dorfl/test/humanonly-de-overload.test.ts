@@ -193,9 +193,17 @@ describe('tasker heuristic — review-first is staging-birth, NOT a `humanOnly` 
 		expect(capturedPrompt).not.toMatch(/work\/pre-backlog/);
 		// The destination check: the doc carries the de-overloaded language.
 		const HERE = dirname(fileURLToPath(import.meta.url));
-		const REPO = resolve(HERE, '..', '..', '..');
 		const doc = readFileSync(
-			resolve(REPO, 'skills', 'setup', 'protocol', 'TASKING-PROTOCOL.md'),
+			resolve(
+				HERE,
+				'..',
+				'node_modules',
+				'work-contract',
+				'skills',
+				'setup',
+				'protocol',
+				'TASKING-PROTOCOL.md',
+			),
 			'utf8',
 		);
 		expect(doc).toMatch(/NEVER-for-agents BY NATURE/i);

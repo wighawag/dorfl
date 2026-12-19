@@ -548,8 +548,8 @@ describe('parseFrontmatter â€” the SHIPPED templates parse coherently (parser âŸ
 	const repoRoot = join(here, '..', '..', '..');
 
 	for (const rel of [
-		'skills/setup/protocol/task-template.md',
-		'skills/setup/protocol/WORK-CONTRACT.md',
+		'packages/dorfl/node_modules/work-contract/skills/setup/protocol/task-template.md',
+		'packages/dorfl/node_modules/work-contract/skills/setup/protocol/WORK-CONTRACT.md',
 		'work/protocol/task-template.md',
 		'work/protocol/WORK-CONTRACT.md',
 	]) {

@@ -37,6 +37,7 @@
 		"tsx": "^4.21.0",
 		"typescript": "^5.3.3",
 		"vitest": "^4.0.18",
+		"work-contract": "0.1.0",
 		"yaml": "^2.9.1"
 	},
 	"scripts": {

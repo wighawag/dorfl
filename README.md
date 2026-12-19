@@ -144,8 +144,11 @@ A pnpm monorepo:
 - `packages/dorfl/` — the CLI (`type: module`, NodeNext, tsc, vitest,
   commander).
 - `website/` — the Dorfl landing site (Dorfl is the product name for this tool).
-- `skills/` — the dorfl skills, authored here; `~/.agents/skills/*` symlink
-  into them.
+- `skills/`: dorfl's own runner skills (`drive-tasks`, `merge-prs`). The
+  contract's protocol docs and its other skills live in the
+  [work-contract](https://github.com/wighawag/work-contract) repo; dorfl
+  depends on its npm package at an exact version and bundles both into its own
+  package.
 - `docs/adr/` — architecture decision records.
 
 ## Develop

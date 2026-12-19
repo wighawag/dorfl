@@ -24,14 +24,13 @@ Note: `format:check` is a ROOT-only script (`prettier --check .`), so it is `pnp
 
 So a normal finish is: `pnpm format` → confirm `pnpm -r build && pnpm -r test && pnpm format:check` is green.
 
-## Protocol docs — edit the SOURCE, never `work/protocol/`
+## Protocol docs and contract skills live in work-contract
 
-This repo is special: it is both a **user** of the dorfl protocol (it has its own `work/` tree) AND the **author** of it. The protocol docs therefore exist in two places:
+The `work/` contract (the protocol docs in `skills/setup/protocol/` and every skill except dorfl's own `drive-tasks` and `merge-prs`) lives in its own repo, `~/dev/github/wighawag/work-contract` (`github.com/wighawag/work-contract`). dorfl depends on the `work-contract` npm package at an EXACT version (`packages/dorfl/package.json` devDependencies) and its build vendors the package's protocol docs into `dist/protocol/` and its skills, plus dorfl's own, into `dist/skills/`.
 
-- **`skills/setup/protocol/*`** — the **SOURCE OF TRUTH**. `setup` copies these into every target repo's `work/protocol/`. Edit the protocol HERE.
-- **`work/protocol/*`** — a **propagated COPY** for this repo's own use. Treat it as generated; do NOT edit it directly.
-
-When you change a protocol doc (`WORK-CONTRACT.md`, `ADR-FORMAT.md`, `CLAIM-PROTOCOL.md`, the templates, `VERSION`), edit `skills/setup/protocol/` and mirror the same change into `work/protocol/` so the two stay byte-identical (`diff -r skills/setup/protocol work/protocol` should be clean apart from files that legitimately only live in one). Editing `work/protocol/` alone silently drifts the copy from the source, and the next `setup` run will propagate the OLD source text — losing your change everywhere else.
+- **To change a protocol doc or a contract skill:** change it in work-contract and ship it there (its own `AGENTS.md` Shipping section), then bump the exact pin here, rebuild (`pnpm -r build`) and run this checkout's CLI, `node packages/dorfl/dist/cli.js sync`, so this repo's `work/protocol/` copy follows (a globally installed `dorfl` would copy its own bundled docs).
+- **`work/protocol/` here is a propagated COPY**, like in any other repo on the contract: never edit it directly.
+- **While editing both repos together**, point the pin at the checkout (`pnpm add -D work-contract@link:../../../work-contract` in `packages/dorfl` of the main checkout), and put the exact version back before committing.
 
 ## Website (`website/`)
 
@@ -44,3 +43,10 @@ The key rule, repeated here in case nested `AGENTS.md` files are not auto-loaded
 When you are dispatched to build a work task, you do NOT perform git operations on this repo: no stage/commit/push, and do not move files between `work/` folders. The runner/human owns every git-state transition (claim, done-move, commit, integration). Your tests MAY use their own throwaway git repos.
 
 > This is only a local reminder. The authoritative statement is **in-band in the prompt** the runner hands you (and in `work/findings/execution-substrate-decisions.md` §9 + the SPEC): the dorfl protocol states it in the prompt precisely so it does not rely on this file existing. Do not treat this `AGENTS.md` as the protocol's source of truth for the git rule.
+
+## Shipping
+
+1. Commit with a changeset (`.changeset/*.md`) and push to `main`.
+2. Release: the `release` workflow opens or updates a "Version Packages" PR. Merging it is the release: the workflow publishes to npm through OIDC trusted publishing, with no token. If npm stages the publish instead of making it public, the human approves it (`npm stage approve`).
+3. Downstream, once the version is public on npm: `my-boxes/packages/dorfl.nix` (version, lockfile, `src.hash`, `npmDepsHash`, and `passthru.skills` when a dorfl skill is added or removed; the contract skills come from `work-contract.nix`). Converging a host restarts wherever there, so it stays the human's command.
+4. A change to the contract itself ships from work-contract first (its own Shipping section); dorfl then bumps its exact `work-contract` pin and ships as above.

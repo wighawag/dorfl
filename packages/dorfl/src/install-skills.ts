@@ -45,7 +45,9 @@ import {install, type Agent} from './vendor/incur/agents.js';
  *   3. the legacy monorepo-relative `skills/` walk — DEV-only, kept LAST (it
  *      only resolves inside this dev monorepo; an installed CLI's walks escape
  *      into the consumer's filesystem \u2192 nothing there, which is why it cannot
- *      be the primary source).
+ *      be the primary source). It holds only dorfl's own runner skills; the
+ *      contract's skills come from the `work-contract` package, so run
+ *      `pnpm build` first to get all of them.
  *
  * Mirrors the shape of {@link import('./prompt.js').resolveProtocolDoc} — the
  * prefer-`dist/`-then-dev-walk order. Returns the first existing candidate;

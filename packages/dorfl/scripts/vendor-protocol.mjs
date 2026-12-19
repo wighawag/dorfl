@@ -4,25 +4,22 @@
  * `resolveProtocolDoc` reads these docs at runtime to assemble spawned-agent
  * prompts (the work-agent prompt + the runner-invoked discipline prompts), AND
  * `dorfl prd-to-spec` re-syncs them into a target repo's `work/protocol/` (the
- * deterministic slice of `setup`). The docs are OWNED by the `setup` skill at
- * the monorepo root (`skills/setup/protocol/`) and `setup` copies them into
- * every target repo's `work/protocol/`. But an installed npm CLI has NO sibling
- * `skills/` tree and may run against a not-yet-set-up repo (no `work/protocol/`),
- * so the package must ship its OWN fallback copies — a published package cannot
- * reference files outside itself.
+ * deterministic slice of `setup`). The docs are OWNED by the work-contract repo
+ * (`skills/setup/protocol/` there) and reach dorfl through the exact-pinned
+ * `work-contract` devDependency. An installed npm CLI has no such dependency
+ * and may run against a not-yet-set-up repo (no `work/protocol/`), so the
+ * package ships its OWN copies.
  *
  * This step (part of `pnpm build`) copies each doc in {@link DOCS} from the
- * monorepo-root source into `dist/protocol/<name>`, the published-CLI fallback
- * the resolver checks after the target-repo copy and before the dev-only
- * `skills/` walk.
+ * `work-contract` package into `dist/protocol/<name>`, the published-CLI
+ * fallback the resolver checks after the target-repo copy.
  *
- * To add a new runtime-read protocol doc: drop the source under
- * `skills/setup/protocol/`, append its BASENAME to {@link DOCS}, and have the
- * runner read it via `resolveProtocolDoc('<NAME>.md', cwd)`. `setup` already
- * copies the whole `skills/setup/protocol/` directory into every target repo,
- * so target-repo propagation falls out for free.
+ * To add a new runtime-read protocol doc: add it in work-contract and ship it
+ * there, bump the pin here, append its BASENAME to {@link DOCS}, and have the
+ * runner read it via `resolveProtocolDoc('<NAME>.md', cwd)`.
  */
 import {copyFileSync, mkdirSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -48,8 +45,12 @@ const DOCS = [
 ];
 
 const here = dirname(fileURLToPath(import.meta.url));
-// here = .../packages/dorfl/scripts; the source lives at the monorepo root.
-const srcDir = resolve(here, '..', '..', '..', 'skills', 'setup', 'protocol');
+// The source is the `work-contract` package (an exact-pinned devDependency):
+// the contract's own repo owns `skills/setup/protocol/`.
+const contractRoot = dirname(
+	createRequire(import.meta.url).resolve('work-contract/package.json'),
+);
+const srcDir = resolve(contractRoot, 'skills', 'setup', 'protocol');
 const destDir = resolve(here, '..', 'dist', 'protocol');
 
 mkdirSync(destDir, {recursive: true});

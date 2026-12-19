@@ -31,7 +31,15 @@ import {buildLoneTaskReviewPrompt} from '../src/intake.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
-const SOURCE = resolve(REPO, 'skills', 'setup', 'protocol');
+const SOURCE = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'setup',
+	'protocol',
+);
 const MIRROR = resolve(REPO, 'work', 'protocol');
 const VENDORED = resolve(HERE, '..', 'dist', 'protocol');
 

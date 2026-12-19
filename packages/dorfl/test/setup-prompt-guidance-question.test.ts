@@ -22,8 +22,15 @@ import {loadConfig, resolvePromptGuidance} from '../src/config.js';
 import {wrapper} from '../src/prompt.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = resolve(HERE, '..', '..', '..');
-const SKILL = resolve(REPO, 'skills', 'setup', 'SKILL.md');
+const SKILL = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'setup',
+	'SKILL.md',
+);
 
 const skillText = (): string => readFileSync(SKILL, 'utf8');
 

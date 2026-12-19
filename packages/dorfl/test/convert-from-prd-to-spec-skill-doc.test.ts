@@ -37,8 +37,15 @@ import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = resolve(HERE, '..', '..', '..');
-const SKILL = resolve(REPO, 'skills', 'convert-from-prd-to-spec', 'SKILL.md');
+const SKILL = resolve(
+	HERE,
+	'..',
+	'node_modules',
+	'work-contract',
+	'skills',
+	'convert-from-prd-to-spec',
+	'SKILL.md',
+);
 
 describe('skills/convert-from-prd-to-spec/SKILL.md — the vocabulary-cutover operator skill doc', () => {
 	it('exists at the operator-skill location (`skills/convert-from-prd-to-spec/`)', () => {
