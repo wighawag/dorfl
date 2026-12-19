@@ -6,6 +6,23 @@ The shared contract between the task PRODUCER (the tasking discipline) and the t
 
 `work/` lives **inside the target project repo**, versioned with that repo's code. Tasks reference that repo's code; work happens in clones/worktrees of that repo.
 
+## The acceptance gate: the `## Gate` section of `CONTEXT.md`
+
+Every repo on the contract declares its acceptance gate in a `## Gate` section of its root `CONTEXT.md`, as one fenced `sh` block with two marked parts:
+
+```sh
+# prepare
+pnpm install --frozen-lockfile
+# verify
+pnpm format:check && pnpm build && pnpm test
+```
+
+- **`verify`** is the gate: a change is done when it is green. Each non-empty, non-comment line under `# verify` is one command; all must pass, in order. Cheapest checks first.
+- **`prepare`** makes a fresh worktree ready (install, submodules, codegen) and runs once before the first `verify`. Optional: omit the `# prepare` part when the repo needs none. It is never folded into `verify`, so `verify` stays a pure, cheaply re-runnable check.
+- A `#` line whose first word is `prepare` or `verify` starts that part; any other `#` line in the block is a comment. Prose around the block is free.
+
+The gate lives here, not in a tool's config, so that any consumer (a human, an agent running a loop, a runner) reads the same one. A runner MAY still accept its own config for it (dorfl reads `verify` / `prepare` from `dorfl.json` first, then this section).
+
 ## Layout — three REGIME umbrellas: notes/ (capture) + tasks/ (build) + specs/ (spec lifecycle), plus questions/ + protocol/
 
 The top level groups every tree by its GOVERNANCE REGIME, so a reader can tell what a folder MEANS without reading further: `notes/` are capture buckets (they do not flow), `tasks/` is the build board (status = folder), `specs/` is the spec lifecycle (status = folder), and `questions/` + `protocol/` are standalone top-level surfaces.

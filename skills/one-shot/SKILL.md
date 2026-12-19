@@ -1,7 +1,7 @@
 ---
 name: one-shot
 disable-model-invocation: true
-description: "One-shot a whole project or goal, WITH structure: take one sentence of intent all the way to landed, gated code on the work/ contract (specs, tasks, builds, reviews, ADRs), delegating every rung to a fresh subagent and running to exhaustion without a human in the loop. Same contract as dorfl; no runner CLI, no remote, no PRs; it commits locally and never pushes, so the human's push is the last gate."
+description: "One-shot a whole project or goal, WITH structure: take one sentence of intent all the way to landed, gated code on the work/ contract (specs, tasks, builds, reviews, ADRs), delegating every rung to a fresh agent, building each spec on its own branch with build-spec, and running to exhaustion without a human in the loop. Same contract as dorfl; no runner CLI, no remote, no PRs; it commits locally and never pushes, so the human's push is the last gate."
 ---
 
 # one-shot
@@ -10,7 +10,7 @@ description: "One-shot a whole project or goal, WITH structure: take one sentenc
 
 The structure is what makes the autonomy safe. A one-shot agent with no contract produces a pile of code nobody can review. This skill spends the same tokens and leaves behind: a spec per slice, a task per vertical tracer bullet, a gated commit per task, a `## Decisions` block per non-obvious choice, an ADR per load-bearing one, and a `work/questions/` sidecar per thing it refused to decide alone.
 
-It is a **methodology skill** (prose you follow). Its execution substrate is the harness's **subagent** facility plus plain `git`. **No `dorfl` CLI is required.** If the CLI is installed, `drive-tasks` is the better build loop and `run`/`advance` the better daemon; this skill is for the CLI-free case, and for the case where you want the WHOLE pipeline (goal to landed code) driven in one unattended pass.
+It is a **methodology skill** (prose you follow). Its execution substrate is the harness's **subagent** (or session-spawning) facility plus plain `git`, and it builds through the **`build-spec`** Ralph loop, one local branch per spec. **No `dorfl` CLI is required.** If you want dorfl's claim locks and PRs, `drive-tasks` and `run`/`advance` are dorfl's conductor and daemon; this skill is for the CLI-free case, and for the case where you want the WHOLE pipeline (goal to landed code) driven in one unattended pass.
 
 ## When to use vs. not
 
@@ -37,7 +37,7 @@ The human's invocation IS the mandate. Absent an explicit narrower instruction, 
 1. **External consequence**: pushing to a remote, spending money, publishing or deploying, sending anything to a third party, touching credentials or secrets, anything a stranger would experience. (Pushing is not a judgement call you get to make well; it is simply not yours.)
 2. **Destructive reach outside the goal**: deleting or force-pushing anything you did not create, touching another repo, mutating the human's other work.
 3. **A fork the goal statement genuinely does not settle** and that determines the project's identity (is this a CLI or a web app, does it store user data at all). Not "which of two libraries", which you decide.
-4. **Repeated failure**: the gate will not go green after the repair budget (below), or the same review finding survives two rebuilds. Three identical failures means the TASK is wrong, not the code, and grinding further burns tokens producing convincing garbage.
+4. **Repeated failure**: a task parks again after you re-scoped it and relaunched its loop once. Two failures on one task means the TASK is wrong, not the code, and grinding further burns tokens producing convincing garbage.
 5. **A false premise under the goal itself**: the thing the human asked for rests on something that is not true about the codebase or the world.
 
 **Stopping is per-item, never per-run.** A stop parks THAT item (a `work/questions/<type>-<slug>.md` sidecar plus `needsAnswers: true` on the body) and you immediately continue with the next independent item. The run ends only when nothing can advance. Parking is cheap, blocking is not.
@@ -47,9 +47,9 @@ The human's invocation IS the mandate. Absent an explicit narrower instruction, 
 | The main session (you, the conductor) | The subagents (one per rung, fresh context) |
 | --- | --- |
 | Holds the goal, the state map, the decision journal | Hold ONE item and one rung's worth of context |
-| Owns EVERY git transition (commits, `git mv`, branches, merges) | Do **no git at all** (the in-band rule from `CLAIM-PROTOCOL.md`) |
+| Owns every git transition on `main` (commits, `git mv`, spec branches, merges) | Spec, task and review children do **no git at all**; a `build-spec` iteration commits only its own task on its spec branch |
 | Runs the acceptance gate (`verify`) and arbitrates verdicts | Produce artifacts (a spec, tasks, a diff) or a verdict |
-| Decides order, parallelism, repair-vs-park, when the goal is done | Decide nothing outside their brief; STOP and report instead |
+| Decides order, which specs run at once, answer-vs-park, when the goal is done | Decide nothing outside their brief; STOP and report instead |
 | Reads REPORTS (small, structured) | Read files, code, protocol docs (large, throwaway) |
 
 **Two golden rules, both inherited from `drive-tasks`, both non-negotiable:**
@@ -62,7 +62,7 @@ The human's invocation IS the mandate. Absent an explicit narrower instruction, 
 Say all of this in one message, then start. Do not open a dialogue.
 
 1. **State the goal back** in one paragraph with an explicit **done-when**, plus the 3 to 6 **decisions you are taking on the human's behalf** (stack, shape, scope boundary) and the **scope you are NOT doing**. This is the human's single chance to correct you cheaply, so make it concrete and short. If they are already gone, proceed on it.
-2. **Derive, do not ask:** the `verify` gate from `dorfl.json` if present, else from the repo's own tooling, else (greenfield) the one you are about to create. The licensing and convention defaults from the operator's environment. There is no integration mode to choose: you commit locally on `main` and the human pushes, or does not.
+2. **Derive, do not ask:** the gate from the `## Gate` section of `CONTEXT.md` (or `dorfl.json`) if present, else from the repo's own tooling, else (greenfield) the one you are about to create. The licensing and convention defaults from the operator's environment. There is no integration mode to choose: you commit locally on `main` and the human pushes, or does not.
 3. **Check the preconditions** and say the result in one line: the working tree is CLEAN (if not, stop, that is the one hard precondition); a subagent roster is available (check it, use only executable agents); the protocol docs are reachable (`work/protocol/` in this repo, else the `setup` skill's own `protocol/` folder, which is where a greenfield bootstrap copies them from, so `one-shot` installed WITHOUT `setup` beside it cannot bootstrap); and nothing else is claiming work in this repo (no `dorfl run` daemon on this checkout, no lock refs in `git for-each-ref refs/dorfl/lock`). This skill takes no lock refs, because a single local conductor has nothing to arbitrate against, so that assumption is checked rather than assumed.
 
 ## Phase 0: bootstrap (whenever the CONTRACT or the GATE is missing, not just on an empty folder)
@@ -73,7 +73,7 @@ Say all of this in one message, then start. Do not open a dialogue.
 2. **Scaffold from a template if the operator's environment provides one** (a template skill, a starter repo). A house template brings conventions, tooling and a working build for free, and hand-rolling one burns a subagent for a worse result. Otherwise scaffold the minimum by hand.
 3. **Make the gate REAL before the first task.** The whole loop's quality floor is `verify`, so a project whose `verify` is `true` or missing has no floor at all. Greenfield: wire build, test and format and get them GREEN on the empty scaffold, then commit. Existing repo: DISCOVER the gate from the repo's own tooling (detect, never assume a stack), then RUN it once before dispatching anything. This is the single highest-leverage step in a one-shot run, because every later gate, review and land is measured against it.
    - **A red baseline is a STOP, not a starting point.** If the existing repo's gate is already failing before you have touched anything, do not build on it: you would have no way to tell your own breakage from the pre-existing kind, and every later "the gate is red" signal becomes uninterpretable. Report exactly what is red and stop. Fixing someone else's broken build is its own goal, and it is not the one you were given.
-4. **Adopt the contract, Phase A ONLY** (follow the `setup` skill): copy the protocol docs from the `setup` skill's own `protocol/` folder into `work/protocol/`, scaffold the `work/` skeleton, write `CONTEXT.md` (derive the glossary from the goal statement and the code you can read) and `dorfl.json` with the gate from step 3. Never clobber what exists: create only what is missing. `setup` normally hard-stops for the human to ratify the plan and the gate; your kickoff message WAS that ratification, so do not re-stop.
+4. **Adopt the contract, Phase A ONLY** (follow the `setup` skill): copy the protocol docs from the `setup` skill's own `protocol/` folder into `work/protocol/`, scaffold the `work/` skeleton, write `CONTEXT.md` (derive the glossary from the goal statement and the code you can read) with the gate from step 3 in its `## Gate` section. Write no `dorfl.json`: this run uses no runner. Never clobber what exists: create only what is missing. `setup` normally hard-stops for the human to ratify the plan and the gate; your kickoff message WAS that ratification, so do not re-stop.
 5. **DECLINE `setup` Phase B, and say so in the report.** Phase B (converting an existing repo's trackers, design docs and code onto the contract) is the one part of adoption that CANNOT be one-shot: its central discipline is that an ADR is written if and only if a human supplies the WHY, and with no human the rule is explicit that you write nothing. An unattended agent that converts anyway produces exactly the fabricated rationale that rule exists to prevent, and a fabricated ADR corrupts the decision record silently, which is worse than an empty one. So adopt the skeleton, leave the legacy material where it is, and recommend in the handover that the human run `setup` interactively to convert it.
 6. **Record the decisions YOU made as ADRs** (`docs/adr/`, per `ADR-FORMAT.md`), for the ones meeting the gate: hard to reverse, surprising without context, a real trade-off. The stack choice, the storage model, the architectural seam. This does not contradict step 5, and the boundary is WHOSE decision it was: `setup`'s prohibition is on inventing a rationale for someone ELSE's past choice, which you cannot know; here you are the decider, so the why is genuinely yours and writing it down is exactly right. Never write an ADR for a decision you found in the code.
 
@@ -96,7 +96,7 @@ That derivation, never your memory, is the state map. On any resume, re-derive b
 
 ### 0. ORIENT (every iteration, from files, never from memory)
 
-Derive the state map: this goal's specs by folder (`specs/proposed` staged, `specs/ready` pooled, `specs/tasked` done), their tasks by folder (`tasks/backlog`, `tasks/ready`, `tasks/done`, `tasks/cancelled`), open `work/questions/` sidecars, items carrying `needsAnswers: true`, and what changed in `git log` since your last pass. In an existing codebase, spend ONE **scout** child on recon rather than reading the tree yourself.
+Derive the state map: this goal's specs by folder (`specs/proposed` staged, `specs/ready` pooled, `specs/tasked` done), their tasks by folder (`tasks/backlog`, `tasks/ready`, `tasks/done`, `tasks/cancelled`), open `work/questions/` sidecars, items carrying `needsAnswers: true`, and what changed in `git log` since your last pass. Tasks finished on a spec branch not merged yet still show in `tasks/ready/` on `main`: read each open spec branch too (`git log <spec-slug>`, `git ls-tree -r --name-only <spec-slug> work/tasks/done/`). In an existing codebase, spend ONE **scout** child on recon rather than reading the tree yourself.
 
 ### 1. GOAL into SPECS
 
@@ -110,41 +110,28 @@ Then **review each spec** with a read-only **reviewer** child (the `REVIEW-PROTO
 
 ### 2. SPEC into TASKS
 
-For each spec with no open questions above your bar and its `taskedAfter:` satisfied, dispatch ONE **tasker child** briefed to read `work/protocol/TASKING-PROTOCOL.md` and apply it whole: the §2a atomic decision procedure (task every story, or SPLIT, or REFRAME as exploration, never a subset), the §3 vertical tracer-bullet shape, and the file-orthogonality rule (tasks that avoid touching the same files are what makes the parallel waves in step 4 possible, so it earns its keep here). It writes into `work/tasks/backlog/` and trims the spec. It does no git.
+For each spec with no open questions above your bar and its `taskedAfter:` satisfied, dispatch ONE **tasker child** briefed to read `work/protocol/TASKING-PROTOCOL.md` and apply it whole: the §2a atomic decision procedure (task every story, or SPLIT, or REFRAME as exploration, never a subset), the §3 vertical tracer-bullet shape, and the file-orthogonality rule. It writes into `work/tasks/backlog/` and trims the spec. It does no git.
 
 Then dispatch a **reviewer** child over the task SET (the whole-set lens: graph coherence, gaps, overlap, does the set compose into the spec's goal?). Then do the git the tasker is forbidden from doing: commit the emitted tasks and `git mv` the spec into `work/specs/tasked/`. That move IS tasked-ness; the folder is the only signal.
 
 Any task the tasker flagged `needsAnswers: true`: answer it yourself if it is inside the mandate (write the answer into the body, clear the flag, record it), park it if it is not. Do not build a flagged task.
 
-**Build from staging; do not promote in order to build.** Promotion into a pool is what makes an item claimable by anyone, so promoting just to build opens a competition window for no benefit. Build in place from `work/tasks/backlog/`. Promote only to deliberately hand work to other claimers.
+**Promote the reviewed set, then build it.** Once the task set is reviewed and its flags settled, `git mv` its tasks from `work/tasks/backlog/` to `work/tasks/ready/` in the same commit as the spec's move to `tasked/`. `build-spec` builds from `ready/`, and nothing else claims work in this repo during a one-shot run (the kickoff checked), so promotion opens no competition window.
 
-### 3. CHECK FRESHNESS before every build
+### 3. BUILD each spec with `build-spec`
 
-A ready task is not necessarily a CORRECT task. Tasks are launch snapshots, and in a fast one-shot run the tree moves under them: a sibling task landed differently, an ADR superseded an assumption, the seam it assumes got built another way. Spot-check each task's load-bearing claims against `work/tasks/done/` and the code before dispatching. If it smells stale, do not build it: re-scope it yourself if the correction is obvious and inside the mandate (recording the change), else park it. Catching drift here is a grep; missing it costs a build plus wrong-but-compiling code.
+Every tasked spec is built by the **`build-spec`** Ralph loop on its own local branch (read its `SKILL.md`, then follow its "Start the loop" steps with yourself as the launcher). Each iteration is a fresh agent that does one task completely: it checks the task's premises against what landed, builds test-first, runs the gate, gets one read-only review, commits on the spec branch, and starts the next iteration. A task it cannot finish is parked on that branch (`needsAnswers: true` plus `work/questions/task-<slug>.md`, its partial work kept on `park/<slug>`) and you are told.
 
-### 4. BUILD in WAVES: build, gate, repair, review, land
+- **Order the specs, not the tasks.** A spec whose `taskedAfter:` (or whose tasks' `blockedBy`) reaches into another spec waits until that spec's branch is merged; independent specs may run their loops at the same time, each in its own worktree.
+- **When a loop reports a park:** answer it yourself if it is inside the mandate (write the answer into the task body on the spec branch, clear the flag, commit, relaunch the loop), else leave it parked for the handover. Same bar as step 2.
+- **When a loop reports the spec done:** gate the branch yourself (a loop saying "green" is not evidence), then merge it into local `main` with `git merge --no-ff <spec-slug>`, re-run the gate on `main`, and remove the worktree. Rebase the branch onto `main` first if `main` moved since the branch was cut. You are the higher-level agent `build-spec` leaves merging to; the merge stays local, never pushed.
+- **Re-orient** after each merge: it may have unblocked a spec. Back to step 0.
 
-Order the buildable tasks into dependency LAYERS. Within a layer, tasks with disjoint file sets run in PARALLEL, each in its own worktree; tasks sharing a hot file or un-landed scaffolding stay serial. Land strictly one at a time regardless, in dependency order, re-verifying each on the moved `main`. Parallel build, serial land. When in doubt, serial: the cost of serial is wall-clock, the cost of a bad parallel wave is a tangled tree you cannot review.
-
-**4a. Isolate.** `git worktree add ~/dev/worktrees/<repo>/work/task-<slug> -b work/task-<slug> main` (branch off LOCAL `main`, there is no remote in play; the house convention is `~/dev/worktrees/<repo>/<branch>`, never a sibling of the repo). One writer per worktree, always.
-
-**4b. Dispatch the builder.** A write-capable child (`worker`), `cwd` set to that worktree. **The brief is the `## Prompt` wrapper from `work/protocol/CLAIM-PROTOCOL.md`, VERBATIM with the slug substituted.** Do not paraphrase and do not write your own: that wrapper carries the no-git boundary, the off-path capture rule, the `=== TASK-STOP ===` escape hatch, the `## Decisions` channel and the coherence check, and a paraphrase silently drops one. Add only what the child cannot know: its cwd, the gate command, and the report shape.
-
-**4c. Gate it yourself.** Run `verify` in the worktree when the child returns. The conductor runs the gate; a builder's self-report that tests pass is not evidence. An EMPTY diff is a failure, not a pass: nothing changed makes the gate pass vacuously.
-
-**4d. Repair, with a budget.** Red gate, blocking review or `TASK-STOP` does not go straight to parking in an autonomous run, because a human is not coming. Dispatch a FRESH repair child with the failure output and the findings, in the same worktree. Budget: **two repair attempts**, and the second is told explicitly to consider that the TASK may be wrong rather than the code. If it is still not green, park it (4f) and move on. Never spend a third: three identical failures is a signal about the task, and grinding produces convincing garbage.
-
-**4e. Review, then arbitrate.** A read-only **reviewer** child over the diff against the acceptance criteria (`REVIEW-PROTOCOL.md`). Then you decide: clear approve lands, clear block goes to repair, and a coin-flip inside your mandate you DECIDE and record rather than park. Verify explicitly that any forward-note or "do not rename X" constraint the task carried was honoured; that is where builders silently drift.
-
-**4f. Land or park.** LAND is the contract's primitive and is not optional, and it survives intact even with no remote: rebase the branch onto the CURRENT local `main`, **re-run `verify` on the rebased tree**, then advance. `main` still moves under a task, because you are landing its siblings onto it, so the rebase-and-re-verify is doing real work here; what the local-only shape removes is the fetch, the lost-CAS retry and the moved-remote race, not the invariant. A clean merge is not evidence; only the re-verify on the tree that actually integrates is. Then, in ONE commit, land the work together with `git mv work/tasks/backlog/<slug>.md work/tasks/done/<slug>.md`, message `<type>(<slug>): <summary>; done`, and **transcribe the builder's `## Decisions` block verbatim into that done record** (the builder cannot write it, and that block is the only sanctioned home for build-time rationale). Remove the worktree. PARK instead when the repair budget is spent or the stop bar is hit: write `work/questions/task-<slug>.md` with the reason and exactly what a human must decide, set `needsAnswers: true` on the body, KEEP the branch (it is the recoverable work), and continue with the next independent task. Never force a failed task, never auto-resolve a conflict.
-
-**4g. Re-orient.** The land may have unblocked a layer. Back to step 0.
-
-### 5. STAY IN SCOPE
+### 4. STAY IN SCOPE
 
 The goal's done-when is the boundary. Things you notice that are outside it do not become work in this run: an off-path signal is a `work/notes/observations/` note, a good idea is a `work/notes/ideas/` note, and both are captured in one line and left for the human. An unattended agent that follows its own good ideas returns something nobody asked for, and the scope boundary is the only thing standing between a one-shot and a runaway.
 
-### 6. FINISH and DISCHARGE
+### 5. FINISH and DISCHARGE
 
 The run ends when the done-when is satisfied, or when every remaining item is parked. If the done-when is met and every spec rests in `work/specs/tasked/` with every emitted task in `work/tasks/done/` or `work/tasks/cancelled/`, the goal note has stopped being a live signal: **delete it** (`git rm work/notes/ideas/<goal-slug>.md`). A note kept to narrate that it was handled is a backward artifact; the lasting product is the code, the done records and the ADRs.
 
@@ -152,7 +139,7 @@ The run ends when the done-when is satisfied, or when every remaining item is pa
 
 Autonomy without a record is just an unreviewable pile. Every judgement lands in exactly one of these homes, and none of them is this chat log:
 
-- **A build-time choice inside a task** goes in the builder's `## Decisions` block, which YOU transcribe into the done record at land. One line each: what was chosen, why, what it touches.
+- **A build-time choice inside a task** goes in the `## Decisions` block of its done record, written by the `build-spec` iteration that built it. One line each: what was chosen, why, what it touches.
 - **A load-bearing choice** (hard to reverse, surprising without context, a real trade-off) is an **ADR** in `docs/adr/`. Stack, storage, architectural seams, protocol shapes. The bootstrap normally produces two or three.
 - **An answer you gave to an item's open question** is written into that item's body as you clear its flag, so the next reader sees the question and the answer together.
 - **A refusal** is a `work/questions/` sidecar naming the decision the human must make, the options, and your recommended default.
@@ -162,10 +149,10 @@ The final report then writes itself, and the human reviews DECISIONS rather than
 
 ## Dispatching subagents
 
-- **One child per rung, one rung per child.** A brief that says "spec this, then task it, then build it" defeats the point: each rung has a different discipline doc, authority boundary and output shape.
+- **One child per rung, one rung per child.** Building is not a rung you dispatch: `build-spec` runs it. A brief that says "spec this, then task it, then build it" defeats the point: each rung has a different discipline doc, authority boundary and output shape.
 - **Every brief is SELF-CONTAINED.** The child has no history. Give it: the objective in one sentence, the exact files to read (the protocol doc for its rung, the item path, the goal note), its cwd, its authority boundary including the no-git rule, the acceptance criteria, the report shape, and its stop condition.
-- **Launch shape.** A single rung is a direct `{ agent, task, cwd }` child. Multi-step or parallel work is exactly ONE top-level workflow call that launches its children inside. Children never spawn children here.
-- **Role to agent.** Authoring, tasking, building and repairing need a write-capable agent (`worker`); reviews, freshness checks and recon need a **read-only** one (`reviewer`, `scout`). Giving a reviewer write tools is how a review quietly becomes an unreviewed edit. Check the roster first, names differ per harness.
+- **Launch shape.** A single rung is a direct `{ agent, task, cwd }` child. Multi-step or parallel work is exactly ONE top-level workflow call that launches its children inside. Spec, task and review children never spawn children here (the `build-spec` loop spawns its own iterations and reviewers).
+- **Role to agent.** Authoring and tasking need a write-capable agent (`worker`); reviews, freshness checks and recon need a **read-only** one (`reviewer`, `scout`). Giving a reviewer write tools is how a review quietly becomes an unreviewed edit. Check the roster first, names differ per harness.
 - **Make parallel briefs DISTINCT.** Cloned prompts with a slug swapped produce cloned reasoning. Each brief names its own seam, its own files and its own decision.
 - **The report contract.** Ask every child to end with this and nothing longer:
 
@@ -175,7 +162,7 @@ done | stopped | blocked
 ## Artifacts
 paths written or changed
 ## Decisions
-(builders only) what I chose, why, what it touches
+(authors and taskers) what I chose, why, what it touches
 ## Questions
 what I could not resolve inside my brief
 ## Signals
@@ -195,22 +182,23 @@ The last thing you produce, and for an unattended run it is the deliverable the 
 - **Declined as out of scope**: the ideas captured as notes.
 - **Where the quality floor is**: what `verify` actually covers and what it does not, so the human knows what the green tick did and did not prove.
 - **Adoption gaps** (existing repos only): that `setup` Phase B was declined by design, and which legacy material is therefore still unconverted, so the human can run `setup` interactively when they want it.
-- **Nothing has been published**: every commit is local and unpushed, the branches of parked tasks are still there, and `git log` plus `git reset` are the human's undo. Say which commits would go out if they push, and in what order.
+- **Nothing has been published**: every commit is local and unpushed, the spec branches still open and the `park/<slug>` branches of parked tasks are still there, and `git log` plus `git reset` are the human's undo. Say which commits would go out if they push, and in what order.
 
 ## Pitfalls
 
 - **Doing the work yourself.** The failure mode of this whole skill, and it is most tempting precisely when unattended: no one is watching, the task is small, and suddenly there is an unreviewed, ungated diff in the checkout.
 - **Asking instead of deciding.** An unattended run that parks ten reversible choices has delivered nothing. Decide, record, continue; park only at the bar above.
 - **Deciding without recording.** Worse than asking. An unrecorded decision is indistinguishable from an accident.
-- **Grinding past the repair budget.** Two attempts, then park. A third rebuild of a task that is itself wrong is how a night's tokens vanish.
+- **Relaunching a parked task over and over.** One re-scope and relaunch, then leave it parked. Another rebuild of a task that is itself wrong is how a night's tokens vanish.
 - **Letting the goal conversation fill with build detail.** If you are pasting diffs into this session, the tracker is dying. Delegate the reading, keep the verdict.
-- **Skipping the re-verify on the rebased tree.** The only gate that matters is the one run on the tree that integrates.
+- **Merging a spec branch without gating it on the merged tree.** The only gate that matters is the one run on the tree that integrates.
 - **Scope creep dressed as helpfulness.** Note it, do not build it.
 - **Back-filling artifacts.** Never mint a task or observation to narrate work already done; completed work is a `tasks/done/` record plus its commit. Never open a `decisions-<slug>.md` note; rationale goes in the `## Decisions` block.
 - **Forgetting that the tree is the memory.** On resume, re-derive; never continue from a remembered picture that git has since invalidated.
 
 ## Relationship to the other conductors
 
+- **`build-spec`** is the build loop this skill launches per spec. Without a goal to decompose (the spec is already tasked), use it directly.
 - **`drive-tasks`** builds a READY BOARD via the `dorfl` CLI (real claim locks, isolated job worktrees, the runner's gates) and integrates through a remote, with `gh` PRs in propose mode. If the CLI is present and you only need tasks built, use it. If you want the result PUBLISHED rather than merely committed, that is `drive-tasks` plus `merge-prs`, never this skill.
 - **`orchestrate`** is the human-in-the-loop meta conductor: it surveys the whole tree and batches the residue to a present human. `one-shot` is its unattended, goal-scoped mirror image, which is why the batching step here becomes parking plus a handover report. If the human IS sitting there and wants to answer live, they want `orchestrate`, not this.
 - **`from-idea`** clarifies an idea and stops at a spec. `one-shot` starts there and keeps going to landed code.

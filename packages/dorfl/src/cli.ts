@@ -84,13 +84,12 @@ import {shouldUseColor} from './output.js';
 import {
 	resolveRepoConfig,
 	resolveRepoConfigFromLoaded,
-	loadRepoConfigFromContent,
 	REPO_CONFIG_FILENAME,
 	type LoadedRepoConfig,
 } from './repo-config.js';
 import {
 	ensureMirrorMain,
-	readRepoConfigFromMirrorMain,
+	loadRepoConfigFromMirrorMain,
 	encodeRepoKey,
 } from './repo-mirror.js';
 import {identityEnv, type Identity} from './identity.js';
@@ -361,18 +360,11 @@ function resolveRemoteRepoConfig(options: {
 	try {
 		const env = identityEnv(identity, process.env);
 		const mirror = ensureMirrorMain({url: remote, workspacesDir, env});
-		const content = readRepoConfigFromMirrorMain(mirror.path, env);
-		loaded =
-			content === undefined
-				? {
-						path: `${remote}#main:${REPO_CONFIG_FILENAME}`,
-						config: {},
-						rejected: [],
-					}
-				: loadRepoConfigFromContent(
-						content,
-						`${remote}#main:${REPO_CONFIG_FILENAME}`,
-					);
+		loaded = loadRepoConfigFromMirrorMain(
+			mirror.path,
+			`${remote}#main:${REPO_CONFIG_FILENAME}`,
+			env,
+		);
 	} catch (err) {
 		// A fetch/read fault (offline arbiter, corrupt mirror) must NOT block the
 		// build: warn + fall back to global+default (today's no-per-repo behaviour).

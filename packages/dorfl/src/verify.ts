@@ -39,7 +39,9 @@ export type VerifyConfig = string | string[];
  */
 export const VERIFY_NOT_CONFIGURED_MESSAGE =
 	'no `verify` gate is configured for this repo. Dorfl has no default ' +
-	'acceptance gate: declare the exact command(s) in `dorfl.json` ' +
+	'acceptance gate: declare the exact command(s) under `# verify` in the ' +
+	'fenced block of the `## Gate` section of `CONTEXT.md` (see ' +
+	'work/protocol/WORK-CONTRACT.md), or as "verify" in `dorfl.json` ' +
 	'(e.g. "verify": "pnpm -r build && pnpm -r test && pnpm format:check"), ' +
 	'as a single string or an ordered list of commands.';
 

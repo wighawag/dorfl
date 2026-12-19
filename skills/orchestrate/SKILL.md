@@ -1,16 +1,17 @@
 ---
 name: orchestrate
 disable-model-invocation: true
-description: 'The human-in-the-loop meta-conductor: survey the whole work/ tree, advance every autonomous rung, batch the judgement residue to the human, then build the ready tasks via drive-tasks.'
+description: 'The human-in-the-loop meta-conductor: survey the whole work/ tree, advance every autonomous rung, batch the judgement residue to the human, then build the ready tasks via build-spec (or drive-tasks in a dorfl runner repo).'
 ---
 
 # orchestrate
 
 **The conductor of conductors.** `drive-tasks` builds the _ready tasks_. `orchestrate` is the layer above THAT: it looks at the **entire** `work/` tree — observations, ideas, specs, tasks, needs-attention — works out **what can advance and what is stuck on a human**, does every autonomous rung it can, and turns the human into nothing but an **answerer of well-batched questions**, looping until the backlog of ready tasks is drained.
 
-It is a **methodology skill** (prose you follow), like `to-task` / `review` — NOT a runner command. It is **protocol-native**: it works the `work/` tree by reading the contract files directly (frontmatter + bodies), not by leaning on runner commands to tell it the state. (The one place runner commands ARE used is building — which it hands to `drive-tasks`, the skill whose job is to drive the `dorfl` CLI.) It composes:
+It is a **methodology skill** (prose you follow), like `to-task` / `review` — NOT a runner command. It is **protocol-native**: it works the `work/` tree by reading the contract files directly (frontmatter + bodies), not by leaning on runner commands to tell it the state. (Building is handed to `build-spec`, which needs no runner, or in a repo the dorfl runner drives to `drive-tasks`, the skill whose job is to drive the `dorfl` CLI.) It composes:
 
-- **`drive-tasks`** (`skills/drive-tasks/`) — to BUILD the ready tasks (you load and FOLLOW it for the build loop; it owns the runner-CLI mechanics).
+- **`build-spec`** (`skills/build-spec/`): to BUILD the ready tasks, one spec at a time on its own branch, with no runner (you load and FOLLOW its "Start the loop" steps; it owns the loop).
+- **`drive-tasks`** (`skills/drive-tasks/`): the alternative builder in a repo the dorfl runner drives (you load and FOLLOW it for the build loop; it owns the runner-CLI mechanics).
 - **`review`** (`skills/review/`) — to judge any artifact (task / spec / observation / code).
 - **`to-task`** (`skills/to-task/`) — to task a ready spec into tasks (the `tasks/backlog` staging slot).
 - **`promote`** (`skills/promote/`) — to judge a STAGED task/spec (`tasks/backlog/` / `specs/proposed/`) against its acceptance + destination before recommending its promotion into the pool.
@@ -20,7 +21,7 @@ It is a **methodology skill** (prose you follow), like `to-task` / `review` — 
 ## When to use vs. not
 
 - **Use** when you have a populated `work/` and want the system to do _everything it can autonomously_ and then _ask you only at the real judgement residue_ — in one interactive sitting, with full visibility and agency; to answer "what needs me?" across the whole tree; as the human-driven alternative to the autonomous `advance` loop when you want to watch and steer.
-- **Don't** use it just to build already-ready tasks (that's `drive-tasks` directly), just to task one spec (`to-task`), or just to review one artifact (`review`). Don't use it as the unattended daemon (`run`/`advance`). It is **always main-session and conversational** — its defining job is the live Q&A.
+- **Don't** use it just to build already-ready tasks (that's `build-spec` directly, or `drive-tasks` in a dorfl runner repo), just to task one spec (`to-task`), or just to review one artifact (`review`). Don't use it as the unattended daemon (`run`/`advance`). It is **always main-session and conversational** — its defining job is the live Q&A.
 
 ## Relationship to the autonomous `advance` engine
 
@@ -75,7 +76,9 @@ Present the batch, take the human's answers, then **apply them** (back to step 2
 
 > If the human prefers to answer later / asynchronously rather than inline, offer to persist the batch as a question file under `work/questions/<date>-batch.md` (the file-mediated fallback the autonomous `advance` engine also reads). Default is conversational.
 
-### 4. BUILD the ready tasks (follow `drive-tasks`)
+### 4. BUILD the ready tasks (follow `build-spec`, or `drive-tasks` in a runner repo)
+
+Without the dorfl runner, launch one `build-spec` loop per spec whose tasks are ready (load its `SKILL.md`, follow "Start the loop" with yourself as the launcher). Parks it reports come back to YOUR step 3 batch. Merging a finished spec branch into `main` is the human's call: ask it in the same batch. In a repo the dorfl runner drives:
 
 Once the survey + gap-filling have produced a set of READY tasks, build them by **loading and following the `drive-tasks` skill inline** (you are already in the human's session — `drive-tasks` runs its build→review→merge loop here, asking the human when it stalls, exactly as you do). Hand it the whole ready set; it re-runs its own freshness check + dependency ordering, so you do NOT need to pre-filter or pre-order beyond what your survey established. Its build-loop mechanics (the long `do` process, the interrupt footgun, the diff-review, merge) are ITS to own — don't re-derive them here.
 
@@ -96,6 +99,6 @@ Repeat 1→4 until no rung can advance without a human answer you don't have. Th
 - **Don't invent answers.** The one unforgivable move. A confident wrong answer to a judgement question produces drifted tasks that cost far more than asking. Ask.
 - **Don't over-ask either.** Resolve from the code/ADRs what is genuinely a small certain factual gap; only the real judgement residue becomes a question (same discipline `drive-tasks`/the build agents use for tasks).
 - **Commit observations + forward-notes; leave authored artifacts for review.** Your `work/notes/observations/` notes and small planted forward-notes are committed as you go (contract-native) and listed in the summary; a freshly-authored spec or task SET is left UNSTAGED for the human (the producer-skill convention). Don't sweep in unrelated source changes.
-- **Building mechanics live in `drive-tasks`.** When you build (step 4), the long-running `do` process, the interrupt footgun (an abort does NOT kill the spawned agent), generous timeouts, flaky-gate retries, and the Gate-3 diff review are all `drive-tasks`'s — follow that skill for them; don't re-derive them here.
+- **Building mechanics live in `build-spec` (or `drive-tasks`).** When you build with `drive-tasks` (step 4), the long-running `do` process, the interrupt footgun (an abort does NOT kill the spawned agent), generous timeouts, flaky-gate retries, and the Gate-3 diff review are all `drive-tasks`'s — follow that skill for them; don't re-derive them here.
 - **If your OWN run is interrupted, re-orient before resuming.** This loop can run long. On resume, do a fresh step-1 survey (state lives in the `work/` files + `git`, not your memory): re-read the buckets, check what is now in-progress / needs-attention / merged, and continue from the recomputed state — never assume the pre-interrupt picture still holds.
 - **Ideas are incubating.** Don't force `work/notes/ideas/` toward readiness; surface the ripe ones, leave the rest.

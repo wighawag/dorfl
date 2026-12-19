@@ -15,6 +15,11 @@ import {brand} from './brand.js';
 import {encodeRepoKey} from './repo-key.js';
 import type {ConfigOverrideMap} from './config-override.js';
 import {run} from './git.js';
+import {
+	CONTEXT_FILENAME,
+	needsContextGate,
+	withContextGate,
+} from './context-gate.js';
 
 /**
  * The per-repo config layer.
@@ -405,8 +410,19 @@ export interface LoadedRepoConfig {
  * simply resolves to the global config); invalid JSON is. Unknown keys are
  * silently dropped (neither honoured nor reported as rejected). Only keys in
  * {@link REPO_ALLOWED_KEYS} are carried into `config`.
+ *
+ * A `verify` / `prepare` the file leaves unset (or every key, when there is no
+ * file) is filled from the `## Gate` section of the repo's `CONTEXT.md`, the
+ * contract's own home for the gate (see `context-gate.ts`).
  */
 export function loadRepoConfig(repoPath: string): LoadedRepoConfig {
+	const loaded = loadRepoConfigFile(repoPath);
+	return needsContextGate(loaded)
+		? withContextGate(loaded, readContextFile(repoPath))
+		: loaded;
+}
+
+function loadRepoConfigFile(repoPath: string): LoadedRepoConfig {
 	const path = repoConfigPath(repoPath);
 	if (!existsSync(path)) {
 		return {path, config: {}, rejected: []};
@@ -420,6 +436,19 @@ export function loadRepoConfig(repoPath: string): LoadedRepoConfig {
 	}
 
 	return loadRepoConfigFromContent(raw, path);
+}
+
+/** The repo's root `CONTEXT.md`, or `undefined` when it has none. */
+function readContextFile(repoPath: string): string | undefined {
+	const path = join(repoPath, CONTEXT_FILENAME);
+	if (!existsSync(path)) {
+		return undefined;
+	}
+	try {
+		return readFileSync(path, 'utf8');
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -563,7 +592,8 @@ export interface ResolvedRepoConfig {
 /**
  * Resolve the effective config for ONE repo by layering, per key:
  *
- *   flag > ENV (DORFL_*) > per-repo `dorfl.json` > global >
+ *   flag > ENV (DORFL_*) > per-repo `dorfl.json` (gaps in `verify` /
+ *   `prepare` filled from `CONTEXT.md` `## Gate`) > global >
  *   built-in default
  *
  * The `global` argument already carries the global + default layers (it is the
@@ -607,7 +637,7 @@ export function resolveRepoConfig(
  *
  * This is the source-agnostic core: {@link resolveRepoConfig} feeds it a
  * working-tree read ({@link loadRepoConfig}); `do --remote` feeds it the arbiter's
- * committed file read from `main` via {@link loadRepoConfigFromContent}. EITHER
+ * committed file read from `main` via `loadRepoConfigFromMirrorMain` (`repo-mirror.ts`). EITHER
  * way the layering + the rejected-key passthrough are IDENTICAL — only the bytes'
  * origin differs (the task's one genuinely-new seam).
  */

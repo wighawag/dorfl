@@ -12,6 +12,11 @@ import {
 	type LoadedRepoConfig,
 } from './repo-config.js';
 import {encodeRepoKey} from './repo-key.js';
+import {
+	CONTEXT_FILENAME,
+	needsContextGate,
+	withContextGate,
+} from './context-gate.js';
 import {LOCK_REF_PREFIX} from './item-lock.js';
 
 export {encodeRepoKey} from './repo-key.js';
@@ -304,6 +309,18 @@ export function readRepoConfigFromMirrorMain(
 }
 
 /**
+ * The root `CONTEXT.md` on a mirror's `main`, or `undefined` when absent there.
+ * Its `## Gate` section fills a `verify` / `prepare` the committed `dorfl.json`
+ * leaves unset (see `context-gate.ts`).
+ */
+export function readContextFromMirrorMain(
+	mirrorDir: string,
+	env?: NodeJS.ProcessEnv,
+): string | undefined {
+	return showConfigOnMain(mirrorDir, CONTEXT_FILENAME, env);
+}
+
+/**
  * `git show main:<filename>` in a mirror, returning the bytes, or `undefined`
  * when the PATH is absent on `main` (the expected config-less / wrong-name case).
  * A genuine fault (unresolvable `main` / bad object) throws.
@@ -333,6 +350,28 @@ function showConfigOnMain(
 	throw new Error(
 		`git show ${spec} failed in ${mirrorDir} (exit ${res.status}): ${stderr.trim()}`,
 	);
+}
+
+/**
+ * The committed per-repo config on a mirror's `main`, as a
+ * {@link LoadedRepoConfig}: `dorfl.json` (else the legacy dotfile), with any
+ * `verify` / `prepare` it leaves unset filled from the `## Gate` section of
+ * `main:CONTEXT.md`. No file on `main` is an empty layer; a genuine read fault
+ * throws. `label` names the source in rejected-key messages.
+ */
+export function loadRepoConfigFromMirrorMain(
+	mirrorPath: string,
+	label: string,
+	env?: NodeJS.ProcessEnv,
+): LoadedRepoConfig {
+	const content = readRepoConfigFromMirrorMain(mirrorPath, env);
+	const fromFile: LoadedRepoConfig =
+		content === undefined
+			? {path: label, config: {}, rejected: []}
+			: loadRepoConfigFromContent(content, label);
+	return needsContextGate(fromFile)
+		? withContextGate(fromFile, readContextFromMirrorMain(mirrorPath, env))
+		: fromFile;
 }
 
 /**
@@ -370,12 +409,11 @@ export function resolveRepoConfigFromMirror(options: {
 	override?: ConfigOverrideMap;
 }): Config {
 	const {mirrorPath, global, flags, env, override} = options;
-	const content = readRepoConfigFromMirrorMain(mirrorPath, env);
-	const label = `${mirrorPath}#main:${REPO_CONFIG_FILENAME}`;
-	const loaded: LoadedRepoConfig =
-		content === undefined
-			? {path: label, config: {}, rejected: []}
-			: loadRepoConfigFromContent(content, label);
+	const loaded = loadRepoConfigFromMirrorMain(
+		mirrorPath,
+		`${mirrorPath}#main:${REPO_CONFIG_FILENAME}`,
+		env,
+	);
 	// The hub key for the override lookup comes from the mirror's OWN `origin`
 	// URL (the more reliable source for a no-checkout path — the mirror is what
 	// the runner actually operates on). Unresolvable ⇒ hub-key lookup skipped
