@@ -1,5 +1,11 @@
 # dorfl
 
+## 0.18.0
+
+### Minor Changes
+
+- e0c4b54: The `work/` contract moved to its own repo and npm package, `work-contract`. dorfl depends on it at an exact version and bundles its protocol docs and skills, so `dorfl sync`, `dorfl skills add` and the in-band prompt behave as before. dorfl's own repo now keeps only its runner skills, `drive-tasks` and `merge-prs`.
+
 ## 0.17.0
 
 ### Minor Changes
